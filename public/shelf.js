@@ -25,8 +25,8 @@ function persist() {
 
 /** Keep only what's needed to render a card, so storage stays small. */
 function slim(pin) {
-  const { id, title, thumb, large, full, color, width, height, pinUrl, link, domain } = pin;
-  return { id, title, thumb, large, full, color, width, height, pinUrl, link, domain };
+  const { id, title, thumb, large, full, color, width, height, pinUrl, link, domain, seed } = pin;
+  return { id, title, thumb, large, full, color, width, height, pinUrl, link, domain, seed };
 }
 
 export const shelf = {

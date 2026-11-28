@@ -151,11 +151,11 @@ async function fill(layer) {
   const requested = layer.pin.id;
 
   try {
-    const data = await getPin(requested, controller.signal);
+    const data = await getPin(layer.pin, controller.signal);
     // Bail if the layer went away or stepped on while this was in flight.
     if (!stack.includes(layer) || layer.pin.id !== requested) return;
     // Keep the position we already know; detail has no sibling context.
-    layer.pin = data.pin;
+    if (data.pin) layer.pin = data.pin;
     layer.bookmark = data.bookmark;
     layer.done = !data.bookmark;
     hydrate(layer);
@@ -522,7 +522,7 @@ async function loadMore(layer) {
 
   const requested = layer.pin.id;
   try {
-    const data = await getRelated(requested, layer.bookmark);
+    const data = await getRelated(layer.pin, layer.bookmark);
     // A step while this was in flight means these pins belong to another pin.
     if (!stack.includes(layer) || layer.pin.id !== requested) return;
     addRelated(layer, data.pins);

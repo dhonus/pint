@@ -15,6 +15,7 @@ import {
   removePin,
   checkStore,
   dataDir,
+  PIN_ID,
 } from './store.js';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -63,20 +64,25 @@ async function handleSearch(url, res) {
   });
 }
 
-const PIN_ID = /^[0-9]+$/;
+/** What the client knows about a pin Pinterest won't look up by id. */
+const seedParam = (url) => (url.searchParams.get('seed') || '').trim().slice(0, 200) || undefined;
 
 /** Detail plus the first page of related pins — one round trip opens a layer. */
-async function handlePin(pathname, res) {
-  const id = pathname.slice('/api/pin/'.length);
+async function handlePin(url, res) {
+  const id = url.pathname.slice('/api/pin/'.length);
   if (!PIN_ID.test(id)) return sendJson(res, 400, { error: 'Invalid pin id' });
+  const seed = seedParam(url);
 
   const [pin, related] = await Promise.all([
     getPin(id),
     // A pin with no related feed should still open, just without depth.
-    getRelated(id).catch(() => ({ pins: [], bookmark: null })),
+    getRelated(id, undefined, seed).catch(() => ({ pins: [], bookmark: null })),
   ]);
+  // No detail and no way to find related pins: nothing to show for this id.
+  if (!pin && !seed) return sendJson(res, 404, { error: 'Pin not found' });
   sendJson(res, 200, {
-    pin: proxyImages(pin),
+    // Null when only the client still knows the pin; it keeps its summary.
+    pin: pin && proxyImages(pin),
     related: related.pins.map(proxyImages),
     bookmark: related.bookmark,
   });
@@ -86,7 +92,11 @@ async function handleRelated(url, res) {
   const id = url.searchParams.get('id') || '';
   if (!PIN_ID.test(id)) return sendJson(res, 400, { error: 'Invalid pin id' });
 
-  const { pins, bookmark } = await getRelated(id, url.searchParams.get('bookmark') || undefined);
+  const { pins, bookmark } = await getRelated(
+    id,
+    url.searchParams.get('bookmark') || undefined,
+    seedParam(url),
+  );
   sendJson(res, 200, { pins: pins.map(proxyImages), bookmark });
 }
 
@@ -275,7 +285,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 405, { error: 'Method not allowed' });
     }
     if (url.pathname === '/api/search') return await handleSearch(url, res);
-    if (url.pathname.startsWith('/api/pin/')) return await handlePin(url.pathname, res);
+    if (url.pathname.startsWith('/api/pin/')) return await handlePin(url, res);
     if (url.pathname === '/api/related') return await handleRelated(url, res);
     if (url.pathname === '/api/image') return await handleImage(url, res);
     return await serveStatic(url.pathname, req, res);

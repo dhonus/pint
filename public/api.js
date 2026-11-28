@@ -14,12 +14,15 @@ export function searchPins(query, bookmark) {
   return json(`/api/search?${params}`);
 }
 
-export function getPin(id, signal) {
-  return json(`/api/pin/${encodeURIComponent(id)}`, signal);
+/** `seed` rides along because Pinterest's newer ids can't be looked up alone. */
+export function getPin({ id, seed }, signal) {
+  const params = seed ? `?${new URLSearchParams({ seed })}` : '';
+  return json(`/api/pin/${encodeURIComponent(id)}${params}`, signal);
 }
 
-export function getRelated(id, bookmark, signal) {
+export function getRelated({ id, seed }, bookmark, signal) {
   const params = new URLSearchParams({ id });
+  if (seed) params.set('seed', seed);
   if (bookmark) params.set('bookmark', bookmark);
   return json(`/api/related?${params}`, signal);
 }

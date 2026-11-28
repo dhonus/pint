@@ -16,13 +16,16 @@ const MAX_NAME = 80;
 let shelves = null;
 let writing = Promise.resolve();
 
+// Pinterest ids are either numeric or opaque url-safe tokens ("e1_AfqP…").
+export const PIN_ID = /^[\w-]{1,128}$/;
+
 /** Only store fields we render, and only image URLs that point at our proxy. */
 const PROXY = /^\/api\/image\?url=https%3A%2F%2Fi\d?\.pinimg\.com%2F/i;
 
 function sanitizePin(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const id = String(raw.id || '');
-  if (!/^[0-9]+$/.test(id)) return null;
+  if (!PIN_ID.test(id)) return null;
 
   const image = (value) => (typeof value === 'string' && PROXY.test(value) ? value : null);
   const thumb = image(raw.thumb);
@@ -41,6 +44,7 @@ function sanitizePin(raw) {
     domain: text(raw.domain, 120),
     link: typeof raw.link === 'string' && /^https:\/\//.test(raw.link) ? raw.link.slice(0, 800) : null,
     pinUrl: `https://www.pinterest.com/pin/${id}/`,
+    seed: text(raw.seed, 200),
   };
 }
 

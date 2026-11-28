@@ -7,6 +7,7 @@ const UA =
 
 const SEARCH_HANDLER = 'www/search/[scope].js';
 const PIN_HANDLER = 'www/pin/[id].js';
+const USER_PINS_HANDLER = 'www/[username]/pins.js';
 
 // PINT_DEBUG=1 dumps what Pinterest actually replied. Worth turning on when a
 // deployment gets empty feeds — Pinterest answers datacenter and VPN exit IPs
@@ -135,6 +136,83 @@ function pickImages(pin) {
   };
 }
 
+/**
+ * Pinterest hands anonymous feeds opaque pin ids ("e1_AfqP…") that none of its
+ * endpoints will resolve again. Two ways around that, in order of preference:
+ *
+ * - A user's own pin lists still come with numeric ids, so the real id can
+ *   often be recovered by finding the same image among the pinner's pins.
+ * - Feed items carry Pinterest's own description of the image, and searching
+ *   for that is a fair stand-in for the related feed. This seed travels with
+ *   the pin so it survives a restart here.
+ */
+const isOpaque = (id) => !/^[0-9]+$/.test(id);
+
+function seedFor(pin) {
+  const text =
+    pin.auto_alt_text ||
+    pin.seo_alt_text ||
+    (pin.pin_join?.visual_annotation || []).slice(0, 3).join(' ') ||
+    pin.grid_title ||
+    pin.title ||
+    pin.description ||
+    '';
+  return text.trim().slice(0, 200);
+}
+
+// Detail for opaque pins can only come from the feed that listed them.
+const MAX_SEEN = 5000;
+const seen = new Map();
+
+function remember(raw) {
+  if (!raw?.id || !isOpaque(String(raw.id))) return;
+  const pin = detail(raw);
+  if (!pin) return;
+  const clue =
+    raw.pinner?.username && raw.image_signature
+      ? { username: raw.pinner.username, userId: raw.pinner.id, signature: raw.image_signature }
+      : null;
+  // Keep a lookup that's already under way (or done) for this pin.
+  const numeric = seen.get(pin.id)?.numeric;
+  seen.delete(pin.id);
+  seen.set(pin.id, { pin, clue, numeric });
+  if (seen.size > MAX_SEEN) seen.delete(seen.keys().next().value);
+}
+
+/** Find the pin's image among what its pinner created or saved most recently. */
+function lookUp({ username, userId, signature }) {
+  const scan = async (name) => {
+    const resource = await callResource(
+      name,
+      { username, user_id: userId, page_size: 250, bookmarks: [], field_set_key: 'grid_item' },
+      { sourceUrl: `/${username}/pins/`, handler: USER_PINS_HANDLER },
+    );
+    const items = Array.isArray(resource.data) ? resource.data : [];
+    const hit = items.find(
+      (item) => item.image_signature === signature && !isOpaque(String(item.id)),
+    );
+    if (!hit) throw new Error('not listed');
+    return String(hit.id);
+  };
+  return Promise.any([scan('UserActivityPinsResource'), scan('UserPinsResource')]).catch(
+    () => null,
+  );
+}
+
+// Long enough for the usual hit, short enough that a miss doesn't stall a layer.
+const RESOLVE_BUDGET_MS = 2000;
+
+/** The numeric id behind an opaque one, or null if it can't be had in time. */
+function resolve(id) {
+  const entry = seen.get(id);
+  if (!entry?.clue) return Promise.resolve(null);
+  entry.numeric ||= lookUp(entry.clue);
+  return Promise.race([
+    entry.numeric,
+    new Promise((done) => setTimeout(done, RESOLVE_BUDGET_MS, null).unref()),
+  ]);
+}
+
 function normalizePin(pin) {
   const images = pickImages(pin);
   if (!images) return null;
@@ -152,6 +230,25 @@ function normalizePin(pin) {
     domain: pin.domain || '',
     link: pin.link || null,
     pinUrl: `${ORIGIN}/pin/${pin.id}/`,
+    seed: seedFor(pin),
+  };
+}
+
+/** A pin plus the extras the open layer shows. */
+function detail(raw) {
+  const pin = normalizePin(raw);
+  if (!pin) return null;
+  return {
+    ...pin,
+    alt: (raw.alt_text || raw.auto_alt_text || '').trim(),
+    keywords: (raw.pin_join?.visual_annotation || [])
+      .filter((term) => typeof term === 'string' && term.trim())
+      .map((term) => term.trim().slice(0, 60))
+      .slice(0, 12),
+    pinner: raw.pinner
+      ? { username: raw.pinner.username, name: raw.pinner.full_name || '' }
+      : null,
+    board: raw.board ? { name: raw.board.name, url: raw.board.url } : null,
   };
 }
 
@@ -160,7 +257,7 @@ function normalizeFeed(items, label) {
   const raw = items || [];
   const pins = raw
     .filter((item) => !item.type || item.type === 'pin')
-    .map(normalizePin)
+    .map((item) => (remember(item), normalizePin(item)))
     .filter(Boolean);
 
   // An empty feed is the symptom of an IP Pinterest doesn't like — it answers
@@ -229,8 +326,20 @@ function normalizeGuides(items) {
     .slice(0, 12);
 }
 
-/** Full detail for a single pin. */
+/**
+ * Full detail for a single pin. An opaque pin we haven't seen in a feed since
+ * starting comes back null rather than failing — the caller may still have a
+ * seed to find related pins with.
+ */
 export async function getPin(id) {
+  if (isOpaque(id)) {
+    const pin = seen.get(id)?.pin;
+    if (!pin) return null;
+    // With the real id in hand the pinterest.com link can actually work.
+    const numeric = await resolve(id);
+    return numeric ? { ...pin, pinUrl: `${ORIGIN}/pin/${numeric}/` } : pin;
+  }
+
   const resource = await callResource(
     'PinResource',
     { id, field_set_key: 'detailed', fetch_visual_search_objects: false },
@@ -239,25 +348,42 @@ export async function getPin(id) {
   const raw = resource.data;
   if (!raw?.id) throw Object.assign(new Error('Pin not found'), { status: 404 });
 
-  const pin = normalizePin(raw);
+  const pin = detail(raw);
   if (!pin) throw Object.assign(new Error('Pin has no image'), { status: 404 });
-
-  return {
-    ...pin,
-    alt: (raw.alt_text || raw.auto_alt_text || '').trim(),
-    keywords: (raw.pin_join?.visual_annotation || [])
-      .filter((term) => typeof term === 'string' && term.trim())
-      .map((term) => term.trim().slice(0, 60))
-      .slice(0, 12),
-    pinner: raw.pinner
-      ? { username: raw.pinner.username, name: raw.pinner.full_name || '' }
-      : null,
-    board: raw.board ? { name: raw.board.name, url: raw.board.url } : null,
-  };
+  return pin;
 }
 
 /** The "more like this" feed for a pin — the fuel for digging deeper. */
-export async function getRelated(id, bookmark) {
+export async function getRelated(id, bookmark, seed) {
+  if (!isOpaque(id)) return relatedFeed(id, bookmark);
+
+  // Bookmarks from the real feed name the pin they belong to, so later pages
+  // don't depend on the lookup still being remembered.
+  const viaPin = async (numeric, mark) => {
+    const feed = await relatedFeed(numeric, mark);
+    return { pins: feed.pins, bookmark: feed.bookmark && `pin:${numeric}:${feed.bookmark}` };
+  };
+  const paging = bookmark?.match(/^pin:(\d+):(.+)$/s);
+  if (paging) return viaPin(paging[1], paging[2]);
+
+  const query = seed || seen.get(id)?.pin.seed;
+  const seeded = async (mark) => {
+    if (!query) throw Object.assign(new Error('Pin not found'), { status: 404 });
+    const { pins, bookmark: next } = await searchPins(query, mark);
+    // The pin itself is usually the best match for its own description.
+    return { pins: pins.filter((pin) => pin.id !== id), bookmark: next };
+  };
+  if (bookmark) return seeded(bookmark);
+
+  // Start the stand-in now so a failed lookup costs no extra wait.
+  const standIn = seeded();
+  standIn.catch(() => {});
+  const numeric = await resolve(id);
+  const feed = numeric && (await viaPin(numeric).catch(() => null));
+  return feed?.pins.length ? feed : standIn;
+}
+
+async function relatedFeed(id, bookmark) {
   const resource = await callResource(
     'RelatedPinFeedResource',
     {
