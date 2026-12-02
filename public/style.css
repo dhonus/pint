@@ -1618,13 +1618,6 @@ main {
   color: var(--accent);
 }
 
-.shelves-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--tile, 190px), 1fr));
-  gap: 14px;
-  align-items: start;
-}
-
 .shelf-tile {
   position: relative;
   margin: 0;
@@ -2123,7 +2116,6 @@ main {
   }
 
   /* The slider still governs, but a tile can't outgrow the screen. */
-  .shelves-grid,
   .compare-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(var(--tile, 190px), 44vw), 1fr));
     gap: 10px;

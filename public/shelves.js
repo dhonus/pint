@@ -1,7 +1,8 @@
 import { setActivePin } from './active.js';
 import { zoom } from './peek.js';
 import { attachMenuGesture } from './menu-gesture.js';
-import { initTileSize } from './tile-size.js';
+import { createMasonry } from './masonry.js';
+import { initTileSize, tileSize, onTileSize } from './tile-size.js';
 
 // Saved collections, kept on the server. The stash at the bottom of the screen
 // is the scratch space you fill while digging; a shelf is what you keep.
@@ -22,6 +23,9 @@ let current = null;
 let onNavigate = () => {};
 // True while replaying history, so restoring doesn't push more entries.
 let restoringView = false;
+// The grids on screen, so the size slider can re-column them.
+let grids = [];
+onTileSize(() => grids.forEach((grid) => grid.refresh()));
 
 export const isShelvesOpen = () => root && !root.hidden;
 export const shelfCount = () => summaries.length;
@@ -128,11 +132,20 @@ function tile(pin, shelfId, siblings) {
   return wrap;
 }
 
-function grid(pins, shelfId) {
+/** Same interleaved columns as the search grid, sized by the slider. */
+function addGrid(pins, shelfId) {
   const el = document.createElement('div');
   el.className = 'shelves-grid';
-  for (const pin of pins) el.append(tile(pin, shelfId, pins));
-  return el;
+  // Masonry needs the element measurable, so it goes in the document first.
+  body.append(el);
+  const phone = innerWidth <= 760;
+  const masonry = createMasonry(el, {
+    gap: phone ? 10 : 14,
+    // The slider still governs, but a tile can't outgrow a phone screen.
+    minColumn: () => (innerWidth <= 760 ? Math.min(tileSize(), innerWidth * 0.44) : tileSize()),
+  });
+  masonry.append(pins, (pin) => tile(pin, shelfId, pins));
+  grids.push(masonry);
 }
 
 function shelfCard(summary) {
@@ -241,9 +254,9 @@ export async function showShelf(id) {
   current = shelf;
   setChrome(shelf.name, { back: true, everything: false, sizes: true });
   body.replaceChildren();
-  body.append(
-    shelf.pins.length ? grid(shelf.pins, shelf.id) : empty('This shelf is empty.'),
-  );
+  grids = [];
+  if (shelf.pins.length) addGrid(shelf.pins, shelf.id);
+  else body.append(empty('This shelf is empty.'));
   if (!restoringView) onNavigate();
 }
 
@@ -254,6 +267,7 @@ export async function showEverything() {
   const { shelves } = await api('GET', '?full=1');
   setChrome('Everything', { back: true, everything: false, sizes: true });
   body.replaceChildren();
+  grids = [];
 
   const total = shelves.reduce((sum, shelf) => sum + shelf.pins.length, 0);
   if (!total) {
@@ -273,7 +287,8 @@ export async function showEverything() {
     const count = document.createElement('span');
     count.textContent = `${shelf.pins.length}`;
     heading.append(link, count);
-    body.append(heading, grid(shelf.pins, shelf.id));
+    body.append(heading);
+    addGrid(shelf.pins, shelf.id);
   }
   if (!restoringView) onNavigate();
 }

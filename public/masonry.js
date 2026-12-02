@@ -108,5 +108,10 @@ export function createMasonry(container, { gap = 16, minColumn = 230 } = {}) {
     },
 
     count: () => items.length,
+
+    /** Re-check the column count when `minColumn` changed without a resize. */
+    refresh() {
+      if (targetCount() !== columns.length) relayout();
+    },
   };
 }

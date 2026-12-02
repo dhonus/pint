@@ -1,11 +1,12 @@
 // One size setting shared by the shelf and compare grids, remembered between
-// visits. Drives a CSS variable rather than re-laying anything out in JS.
+// visits. Drives a CSS variable; grids laid out in JS can listen for changes.
 const KEY = 'pint.tile';
 const MIN = 110;
 const MAX = 460;
 const DEFAULT = 190;
 
 const inputs = new Set();
+const listeners = new Set();
 let size = load();
 
 function load() {
@@ -27,7 +28,11 @@ function set(next) {
   apply();
   // Keep every slider in step, since two of them can be on screen at once.
   for (const input of inputs) input.value = String(size);
+  for (const fn of listeners) fn(size);
 }
+
+export const tileSize = () => size;
+export const onTileSize = (fn) => listeners.add(fn);
 
 /** Wire a range input to the shared size. */
 export function initTileSize(input) {
