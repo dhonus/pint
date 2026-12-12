@@ -70,6 +70,53 @@ volume by default), so that's the only thing worth backing up. The stash and you
 in the browser and don't follow you between devices. If results ever come back empty, run with
 `PINT_DEBUG=1` and the logs will show you exactly what Pinterest replied.
 
+## For agents / API
+
+Pint has no auth of its own. Put something in front of it that does, such as an authentik outpost
+on the reverse proxy; everything below is open to whoever can reach the port, so don't expose it
+without that.
+
+Everything the UI does goes through a small JSON API, so a script or an AI agent can use it directly:
+
+```bash
+# search; pass the returned bookmark back for the next page
+curl 'http://localhost:3000/api/search?q=long+black+coat'
+curl 'http://localhost:3000/api/search?q=long+black+coat&bookmark=<bookmark>'
+
+# shelves: list (add ?full=1 for every pin, ?index=1 for which shelf holds which pin)
+curl http://localhost:3000/api/shelves
+
+# create a shelf; pins can be pin objects from a search or bare pin ids
+curl -X POST http://localhost:3000/api/shelves -H 'Content-Type: application/json' \
+  -d '{"name": "dress under coat", "pins": ["1125968650000000", "823806956891234567"]}'
+
+# add pins, rename (either or both)
+curl -X PATCH http://localhost:3000/api/shelves/<shelfId> -H 'Content-Type: application/json' \
+  -d '{"addPins": ["1125968650000000"], "name": "dress under coat"}'
+
+# take one pin out, or delete the shelf
+curl -X DELETE http://localhost:3000/api/shelves/<shelfId>/pins/<pinId>
+curl -X DELETE http://localhost:3000/api/shelves/<shelfId>
+```
+
+Bare ids are looked up on Pinterest when they're saved. Any it can't resolve come back in a
+`skipped` list rather than failing the request. Opaque ids (`e1_Afq…`) only resolve if this server
+has seen them in a feed since it started, so search first and then save.
+
+When driving the UI in a browser instead:
+
+- every pin, wherever it shows (grid, related feed, stash, shelf), is an element with `data-id` set to
+  its pin id. Target that, not a position: the masonry appends to columns as it loads, so DOM order
+  shifts under you.
+- per-pin buttons carry the pin's title in their accessible name (`Add to shelf: <title>`,
+  `Remove from shelf: <title>`), and the grid's `+` reports stash state with `aria-pressed`.
+- the search grid and each layer's related feed have `data-state` (`idle`, `loading`, `ready`,
+  `done`, `error`) and `aria-busy`, so wait on those rather than on timers. `#grid` also carries
+  `data-count`.
+- naming a new shelf or renaming one happens in an inline field, never `prompt()`. Deleting a shelf
+  and clearing the stash still ask through `confirm()`, which automated browsers usually decline;
+  use the API for those.
+
 ## The Pinterest side
 
 It calls Pinterest's own internal `/resource/<Name>/get/` endpoints — the same ones the site uses.

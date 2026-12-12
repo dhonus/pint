@@ -143,9 +143,36 @@ function readJson(req) {
 }
 
 /**
+ * Pins can arrive as full objects (what the front end sends) or as bare ids
+ * (what a script or agent has after a search). Bare ids are looked up here so
+ * the stored pin still has a title and proxied images. Ids Pinterest won't
+ * resolve are reported back rather than silently dropped.
+ */
+async function resolvePins(list) {
+  if (!Array.isArray(list)) return { pins: list, skipped: [] };
+  const skipped = [];
+  const pins = await Promise.all(
+    list.map(async (entry) => {
+      if (typeof entry !== 'string') return entry;
+      const id = entry.trim();
+      if (!PIN_ID.test(id)) {
+        skipped.push(id);
+        return null;
+      }
+      const pin = await getPin(id).catch(() => null);
+      if (!pin) skipped.push(id);
+      return pin && proxyImages(pin);
+    }),
+  );
+  return { pins: pins.filter(Boolean), skipped };
+}
+
+/**
  * /api/shelves            GET (list, ?full=1) · POST (create)
  * /api/shelves/<id>       GET · PATCH (rename / add pins) · DELETE
  * /api/shelves/<id>/pins/<pinId>   DELETE
+ *
+ * `pins` on POST and `addPins` on PATCH take pin objects or bare pin ids.
  */
 async function handleShelves(req, res, url) {
   const rest = url.pathname.slice('/api/shelves'.length).replace(/^\//, '');
@@ -160,8 +187,10 @@ async function handleShelves(req, res, url) {
       });
     }
     if (req.method === 'POST') {
-      const body = await readJson(req);
-      return sendJson(res, 201, { shelf: await createShelf(body) });
+      const body = (await readJson(req)) || {};
+      const { pins, skipped } = await resolvePins(body.pins);
+      const shelf = await createShelf({ ...body, pins });
+      return sendJson(res, 201, { shelf, skipped: skipped.length ? skipped : undefined });
     }
     return sendJson(res, 405, { error: 'Method not allowed' });
   }
@@ -177,8 +206,11 @@ async function handleShelves(req, res, url) {
     return sendJson(res, 200, { shelf });
   }
   if (req.method === 'PATCH') {
-    const body = await readJson(req);
-    return sendJson(res, 200, { shelf: await updateShelf(id, body) });
+    const body = (await readJson(req)) || {};
+    if (!(await getShelf(id))) return sendJson(res, 404, { error: 'Shelf not found' });
+    const { pins: addPins, skipped } = await resolvePins(body.addPins);
+    const shelf = await updateShelf(id, { ...body, addPins });
+    return sendJson(res, 200, { shelf, skipped: skipped.length ? skipped : undefined });
   }
   if (req.method === 'DELETE') {
     await deleteShelf(id);
