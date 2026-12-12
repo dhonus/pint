@@ -1,0 +1,30 @@
+# pint
+
+> A self-hosted alternative frontend for Pinterest: search pins, dig into related pins, and save them to shelves stored on this server.
+
+Everything the UI does goes through a small JSON API on this same host. There is no auth of its own; whoever can reach the page can use the API. `GET /api` returns the same list as JSON.
+
+## Read
+
+- `GET /api/search?q=<query>[&bookmark=<b>]`: search pins. Pass the returned `bookmark` back for the next page; `null` means the end.
+- `GET /api/pin/<id>`: one pin plus the first page of related pins.
+- `GET /api/related?id=<id>[&bookmark=<b>]`: more related pins.
+- `GET /api/image?url=<pinimg url>`: image proxy. Pin objects already carry proxied `thumb` / `large` / `full` URLs.
+
+## Shelves
+
+- `GET /api/shelves`: list. `?full=1` includes every pin; `?index=1` adds which shelves hold which pin.
+- `POST /api/shelves` with `{"name": "...", "pins": [...]}`: create.
+- `GET /api/shelves/<id>`: one shelf.
+- `PATCH /api/shelves/<id>` with `{"name": "...", "addPins": [...]}`: rename and/or add pins.
+- `DELETE /api/shelves/<id>/pins/<pinId>`: take one pin out.
+- `DELETE /api/shelves/<id>`: delete the shelf.
+
+`pins` and `addPins` take pin objects from a search or bare pin ids. Bare ids are looked up on Pinterest; any that can't be resolved come back in `skipped`. Opaque ids (`e1_Afq…`) only resolve if this server has seen them in a feed since it started, so search first and then save.
+
+## In a browser
+
+- Every pin (grid, related feed, stash, shelf) is an element with `data-id` set to its pin id. The masonry reorders the DOM as it loads, so target the id, not a position.
+- Per-pin buttons carry the pin's title in their accessible name (`Add to shelf: <title>`, `Remove from shelf: <title>`); the grid's `+` reports stash state with `aria-pressed`.
+- `#grid` and each layer's related feed have `data-state` (`idle`, `loading`, `ready`, `done`, `error`) and `aria-busy`; `#grid` also has `data-count`.
+- Naming and renaming shelves use inline fields. Deleting a shelf and clearing the stash use `confirm()`; use the API for those.

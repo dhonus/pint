@@ -81,11 +81,15 @@ export async function removeFromShelf(id, pinId) {
 function tile(pin, shelfId, siblings) {
   const wrap = document.createElement('figure');
   wrap.className = 'shelf-tile';
+  // Same hook as grid cards, so a pin can be found by id wherever it shows.
+  wrap.dataset.id = pin.id;
+  const name = pin.title || 'untitled pin';
 
   const open = document.createElement('button');
   open.type = 'button';
   open.className = 'shelf-open';
   open.title = pin.title || 'Zoom';
+  open.setAttribute('aria-label', `Zoom: ${name}`);
   const img = document.createElement('img');
   img.src = pin.thumb;
   img.alt = pin.title || '';
@@ -109,6 +113,7 @@ function tile(pin, shelfId, siblings) {
   dig.type = 'button';
   dig.className = 'shelf-dig';
   dig.textContent = 'Open';
+  dig.setAttribute('aria-label', `Open: ${name}`);
   dig.addEventListener('click', (event) => {
     event.stopPropagation();
     close();
@@ -119,6 +124,7 @@ function tile(pin, shelfId, siblings) {
   remove.type = 'button';
   remove.className = 'shelf-remove';
   remove.title = 'Remove from shelf';
+  remove.setAttribute('aria-label', `Remove from shelf: ${name}`);
   remove.textContent = '✕';
   remove.addEventListener('click', async (event) => {
     event.stopPropagation();
@@ -148,9 +154,62 @@ function addGrid(pins, shelfId) {
   grids.push(masonry);
 }
 
+/**
+ * Edit a shelf's name right on its card. Not `prompt()`: embedded and
+ * automated browsers suppress it, so renaming silently did nothing there.
+ * Enter saves, Esc or clicking away leaves the name as it was.
+ */
+function renameInPlace(card, summary) {
+  if (card.querySelector('.shelf-rename')) return;
+  const form = document.createElement('form');
+  form.className = 'shelf-rename';
+  const field = document.createElement('input');
+  field.type = 'text';
+  field.maxLength = 80;
+  field.value = summary.name;
+  field.autocomplete = 'off';
+  field.setAttribute('aria-label', `Rename shelf ${summary.name}`);
+  const save = document.createElement('button');
+  save.type = 'submit';
+  save.textContent = 'Save';
+  form.append(field, save);
+
+  const cancel = () => {
+    form.remove();
+    card.classList.remove('renaming');
+  };
+  field.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    // Handled here, so the global Esc doesn't also back out of the panel.
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+  });
+  // Safari doesn't focus a clicked button, so keep focus in the field and
+  // let the click submit, instead of the blur below cancelling first.
+  save.addEventListener('pointerdown', (event) => event.preventDefault());
+  form.addEventListener('focusout', (event) => {
+    if (!form.contains(event.relatedTarget)) cancel();
+  });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const next = field.value.trim();
+    if (!next || next === summary.name) return cancel();
+    await api('PATCH', `/${summary.id}`, { name: next });
+    await refresh();
+    showIndex();
+  });
+
+  card.classList.add('renaming');
+  card.append(form);
+  field.focus();
+  field.select();
+}
+
 function shelfCard(summary) {
   const card = document.createElement('article');
   card.className = 'shelf-card';
+  card.dataset.shelfId = summary.id;
 
   const open = document.createElement('button');
   open.type = 'button';
@@ -186,13 +245,9 @@ function shelfCard(summary) {
   const rename = document.createElement('button');
   rename.type = 'button';
   rename.textContent = 'Rename';
-  rename.addEventListener('click', async (event) => {
+  rename.addEventListener('click', (event) => {
     event.stopPropagation();
-    const next = prompt('Rename shelf', summary.name);
-    if (next === null) return;
-    await api('PATCH', `/${summary.id}`, { name: next });
-    await refresh();
-    showIndex();
+    renameInPlace(card, summary);
   });
 
   const del = document.createElement('button');

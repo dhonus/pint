@@ -54,6 +54,17 @@ function setStatus(text) {
   statusEl.hidden = !text;
 }
 
+/**
+ * Say on the grid itself whether a page is in flight: `data-state` is
+ * idle | loading | ready | done | error, with aria-busy to match. Something
+ * driving the page can wait on that instead of guessing from timing.
+ */
+function setGridState(next) {
+  grid.dataset.state = next;
+  grid.dataset.count = String(masonry.count());
+  grid.setAttribute('aria-busy', String(next === 'loading'));
+}
+
 /* ---------- search grid ---------- */
 
 async function loadResults({ reset = false } = {}) {
@@ -69,6 +80,7 @@ async function loadResults({ reset = false } = {}) {
   }
   setStatus('');
   spinner.hidden = false;
+  setGridState('loading');
 
   try {
     const data = await searchPins(state.query, state.bookmark);
@@ -91,9 +103,11 @@ async function loadResults({ reset = false } = {}) {
     else setStatus(state.done ? 'End of results.' : '');
     // The grid loads itself; this is only a retry affordance after a failure.
     moreBtn.hidden = true;
+    setGridState(state.done ? 'done' : 'ready');
   } catch (err) {
     setStatus(err.message);
     moreBtn.hidden = false;
+    setGridState('error');
   } finally {
     state.loading = false;
     spinner.hidden = true;
@@ -115,6 +129,7 @@ function runSearch(query) {
     state.bookmark = null;
     state.done = false;
     setStatus('');
+    setGridState('idle');
     showHome(true);
     return Promise.resolve();
   }

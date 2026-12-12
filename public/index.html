@@ -9,6 +9,8 @@
     <meta name="color-scheme" content="light dark" />
     <title>pint!</title>
     <link rel="stylesheet" href="/style.css" />
+    <!-- The JSON API, for scripts and agents. GET /api lists it as JSON. -->
+    <link rel="help" type="text/markdown" href="/llms.txt" title="API" />
     <link
       rel="icon"
       href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23c8232c' d='M6 1h12a2 2 0 0 1 2 2v20l-8-4.6L4 23V3a2 2 0 0 1 2-2z'/></svg>"
@@ -138,7 +140,7 @@
       <div id="guides" class="guides hscroll" hidden></div>
 
       <p id="status" class="status" hidden></p>
-      <div id="grid" class="grid"></div>
+      <div id="grid" class="grid" data-state="idle" aria-busy="false"></div>
       <div id="sentinel"></div>
       <div id="loading" class="spinner" hidden></div>
       <button id="more" class="more" hidden>Load more</button>

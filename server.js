@@ -27,6 +27,25 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+/** `GET /api`: a map of the API for scripts and agents; /llms.txt has the prose. */
+const API_INDEX = {
+  docs: '/llms.txt',
+  auth: 'none of its own; put a proxy with auth in front',
+  endpoints: [
+    { method: 'GET', path: '/api/search?q=<query>[&bookmark=<b>]', does: 'search pins; pass bookmark back for the next page' },
+    { method: 'GET', path: '/api/pin/<id>', does: 'one pin plus its first page of related pins' },
+    { method: 'GET', path: '/api/related?id=<id>[&bookmark=<b>]', does: 'more related pins' },
+    { method: 'GET', path: '/api/image?url=<pinimg url>', does: 'image proxy' },
+    { method: 'GET', path: '/api/shelves[?full=1|?index=1]', does: 'list shelves' },
+    { method: 'POST', path: '/api/shelves', body: '{name, pins: [pin object or pin id]}', does: 'create a shelf' },
+    { method: 'GET', path: '/api/shelves/<id>', does: 'one shelf' },
+    { method: 'PATCH', path: '/api/shelves/<id>', body: '{name?, addPins?: [pin object or pin id]}', does: 'rename and/or add pins' },
+    { method: 'DELETE', path: '/api/shelves/<id>/pins/<pinId>', does: 'remove one pin' },
+    { method: 'DELETE', path: '/api/shelves/<id>', does: 'delete a shelf' },
+  ],
 };
 
 function sendJson(res, status, payload) {
@@ -143,9 +162,36 @@ function readJson(req) {
 }
 
 /**
+ * Pins can arrive as full objects (what the front end sends) or as bare ids
+ * (what a script or agent has after a search). Bare ids are looked up here so
+ * the stored pin still has a title and proxied images. Ids Pinterest won't
+ * resolve are reported back rather than silently dropped.
+ */
+async function resolvePins(list) {
+  if (!Array.isArray(list)) return { pins: list, skipped: [] };
+  const skipped = [];
+  const pins = await Promise.all(
+    list.map(async (entry) => {
+      if (typeof entry !== 'string') return entry;
+      const id = entry.trim();
+      if (!PIN_ID.test(id)) {
+        skipped.push(id);
+        return null;
+      }
+      const pin = await getPin(id).catch(() => null);
+      if (!pin) skipped.push(id);
+      return pin && proxyImages(pin);
+    }),
+  );
+  return { pins: pins.filter(Boolean), skipped };
+}
+
+/**
  * /api/shelves            GET (list, ?full=1) · POST (create)
  * /api/shelves/<id>       GET · PATCH (rename / add pins) · DELETE
  * /api/shelves/<id>/pins/<pinId>   DELETE
+ *
+ * `pins` on POST and `addPins` on PATCH take pin objects or bare pin ids.
  */
 async function handleShelves(req, res, url) {
   const rest = url.pathname.slice('/api/shelves'.length).replace(/^\//, '');
@@ -160,8 +206,10 @@ async function handleShelves(req, res, url) {
       });
     }
     if (req.method === 'POST') {
-      const body = await readJson(req);
-      return sendJson(res, 201, { shelf: await createShelf(body) });
+      const body = (await readJson(req)) || {};
+      const { pins, skipped } = await resolvePins(body.pins);
+      const shelf = await createShelf({ ...body, pins });
+      return sendJson(res, 201, { shelf, skipped: skipped.length ? skipped : undefined });
     }
     return sendJson(res, 405, { error: 'Method not allowed' });
   }
@@ -177,8 +225,11 @@ async function handleShelves(req, res, url) {
     return sendJson(res, 200, { shelf });
   }
   if (req.method === 'PATCH') {
-    const body = await readJson(req);
-    return sendJson(res, 200, { shelf: await updateShelf(id, body) });
+    const body = (await readJson(req)) || {};
+    if (!(await getShelf(id))) return sendJson(res, 404, { error: 'Shelf not found' });
+    const { pins: addPins, skipped } = await resolvePins(body.addPins);
+    const shelf = await updateShelf(id, { ...body, addPins });
+    return sendJson(res, 200, { shelf, skipped: skipped.length ? skipped : undefined });
   }
   if (req.method === 'DELETE') {
     await deleteShelf(id);
@@ -284,6 +335,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return sendJson(res, 405, { error: 'Method not allowed' });
     }
+    if (url.pathname === '/api' || url.pathname === '/api/') return sendJson(res, 200, API_INDEX);
     if (url.pathname === '/api/search') return await handleSearch(url, res);
     if (url.pathname.startsWith('/api/pin/')) return await handlePin(url, res);
     if (url.pathname === '/api/related') return await handleRelated(url, res);
