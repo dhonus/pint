@@ -1595,6 +1595,39 @@ main {
   background: var(--accent);
 }
 
+/* Renaming swaps the name line for a field, right where the name was. */
+.shelf-card.renaming .shelf-meta,
+.shelf-card.renaming .shelf-card-actions {
+  display: none;
+}
+
+.shelf-rename {
+  display: flex;
+  gap: 6px;
+  padding: 7px 0 0;
+}
+
+.shelf-rename input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  color: inherit;
+  font: inherit;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  outline: none;
+}
+
+.shelf-rename button {
+  flex: none;
+  padding: 6px 10px;
+  color: var(--accent-text);
+  background: var(--accent);
+  border: none;
+  border-radius: 8px;
+}
+
 .shelves-heading {
   display: flex;
   align-items: baseline;
@@ -1775,6 +1808,40 @@ main {
   border-radius: 9px 9px 0 0;
   margin-bottom: 4px;
   padding-bottom: 10px;
+}
+
+/* "New shelf…" turns into this in place, rather than a browser prompt. */
+.picker-name {
+  display: flex;
+  gap: 6px;
+  padding: 4px 4px 9px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.picker-name input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  color: inherit;
+  font: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+}
+
+.picker-name input:focus {
+  border-color: var(--accent);
+}
+
+.picker-name button {
+  flex: none;
+  padding: 7px 10px;
+  color: var(--accent-text);
+  background: var(--accent);
+  border: none;
+  border-radius: 8px;
 }
 
 /* The ring that fills while you hold S, so the gesture is discoverable. */

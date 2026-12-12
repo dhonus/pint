@@ -17,6 +17,8 @@ let items = [];
 let index = -1;
 
 export const isPickerOpen = () => el && !el.hidden;
+// True while a shelf name is being typed into the open menu.
+const naming = () => Boolean(el?.querySelector('.picker-name'));
 
 function build() {
   el = document.createElement('div');
@@ -29,11 +31,59 @@ function build() {
   addEventListener('pointerdown', (event) => {
     if (isPickerOpen() && !el.contains(event.target)) close();
   });
-  addEventListener('resize', close);
-  addEventListener('scroll', close, true);
+  // A phone keyboard sliding up for the name field resizes (and can scroll)
+  // the window; that shouldn't throw away the menu you're typing into.
+  const dismiss = () => {
+    if (!naming()) close();
+  };
+  addEventListener('resize', dismiss);
+  addEventListener('scroll', dismiss, true);
 }
 
-function row({ label, hint, onPick, className = '' }) {
+/**
+ * Swap a "New shelf…" row for an inline name field. Not `prompt()`: embedded
+ * and automated browsers suppress it, so the action silently did nothing.
+ * Enter creates, Esc puts the row back and leaves the menu open.
+ */
+function askName(button, label, onSubmit) {
+  const form = document.createElement('form');
+  form.className = 'picker-name';
+  const field = document.createElement('input');
+  field.type = 'text';
+  field.maxLength = 80;
+  field.placeholder = 'Shelf name';
+  field.setAttribute('aria-label', label);
+  field.autocomplete = 'off';
+  const go = document.createElement('button');
+  go.type = 'submit';
+  go.textContent = 'Create';
+  form.append(field, go);
+
+  const cancel = () => {
+    form.remove();
+    button.hidden = false;
+    button.focus({ preventScroll: true });
+  };
+  field.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    // Handled here, so the global Esc doesn't also unwind a layer.
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = field.value;
+    close();
+    onSubmit(name);
+  });
+
+  button.hidden = true;
+  button.after(form);
+  field.focus({ preventScroll: true });
+}
+
+function row({ label, hint, onPick, className = '', stay = false }) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = `picker-row ${className}`.trim();
@@ -46,8 +96,8 @@ function row({ label, hint, onPick, className = '' }) {
     button.append(meta);
   }
   button.addEventListener('click', () => {
-    close();
-    onPick();
+    if (!stay) close();
+    onPick(button);
   });
   return button;
 }
@@ -78,9 +128,7 @@ async function takeOut(target, shelfId, name) {
   }
 }
 
-async function fileIntoNew(target) {
-  const name = prompt('New shelf named:', '');
-  if (name === null) return;
+async function fileIntoNew(target, name) {
   try {
     const created = await saveAsShelf(name, [target]);
     toast(`Created ${created.name}`);
@@ -117,17 +165,17 @@ export function openStashMenu(pins, at) {
     row({
       label: 'New shelf…',
       className: 'picker-new',
-      onPick: async () => {
-        const name = prompt(`Save ${pins.length} pins as a shelf named:`, '');
-        if (name === null) return;
-        try {
-          const created = await saveAsShelf(name, pins);
-          shelf.clear();
-          toast(`Saved ${pins.length} to ${created.name}`);
-        } catch (err) {
-          toast(`Could not save: ${err.message}`, { error: true });
-        }
-      },
+      stay: true,
+      onPick: (button) =>
+        askName(button, `Save ${pins.length} pins as a shelf named`, async (name) => {
+          try {
+            const created = await saveAsShelf(name, pins);
+            shelf.clear();
+            toast(`Saved ${pins.length} to ${created.name}`);
+          } catch (err) {
+            toast(`Could not save: ${err.message}`, { error: true });
+          }
+        }),
     }),
     ...listSummaries().map((summary) =>
       row({
@@ -171,7 +219,13 @@ export async function openPicker(target, at, { revalidate = true } = {}) {
         toast(added ? 'Added to stash' : 'Removed from stash');
       },
     }),
-    row({ label: 'New shelf…', className: 'picker-new', onPick: () => fileIntoNew(target) }),
+    row({
+      label: 'New shelf…',
+      className: 'picker-new',
+      stay: true,
+      onPick: (button) =>
+        askName(button, 'New shelf named', (name) => fileIntoNew(target, name)),
+    }),
   );
 
   // Show it immediately with what we have, then fill in fresh counts.
@@ -199,7 +253,10 @@ export async function openPicker(target, at, { revalidate = true } = {}) {
   if (revalidate) {
     refresh()
       .then(() => {
-        if (isPickerOpen() && pin === target) openPicker(target, at, { revalidate: false });
+        // Not mid-name, though: redrawing would wipe what's been typed.
+        if (isPickerOpen() && pin === target && !naming()) {
+          openPicker(target, at, { revalidate: false });
+        }
       })
       .catch(() => {});
   }
