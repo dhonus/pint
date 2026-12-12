@@ -76,7 +76,9 @@ Pint has no auth of its own. Put something in front of it that does, such as an 
 on the reverse proxy; everything below is open to whoever can reach the port, so don't expose it
 without that.
 
-Everything the UI does goes through a small JSON API, so a script or an AI agent can use it directly:
+Everything the UI does goes through a small JSON API, so a script or an AI agent can use it directly.
+A running instance describes it at `/llms.txt` (linked from the page's `<head>`), and `GET /api` lists
+the endpoints as JSON:
 
 ```bash
 # search; pass the returned bookmark back for the next page

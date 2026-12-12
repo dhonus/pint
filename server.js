@@ -27,6 +27,25 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+/** `GET /api`: a map of the API for scripts and agents; /llms.txt has the prose. */
+const API_INDEX = {
+  docs: '/llms.txt',
+  auth: 'none of its own; put a proxy with auth in front',
+  endpoints: [
+    { method: 'GET', path: '/api/search?q=<query>[&bookmark=<b>]', does: 'search pins; pass bookmark back for the next page' },
+    { method: 'GET', path: '/api/pin/<id>', does: 'one pin plus its first page of related pins' },
+    { method: 'GET', path: '/api/related?id=<id>[&bookmark=<b>]', does: 'more related pins' },
+    { method: 'GET', path: '/api/image?url=<pinimg url>', does: 'image proxy' },
+    { method: 'GET', path: '/api/shelves[?full=1|?index=1]', does: 'list shelves' },
+    { method: 'POST', path: '/api/shelves', body: '{name, pins: [pin object or pin id]}', does: 'create a shelf' },
+    { method: 'GET', path: '/api/shelves/<id>', does: 'one shelf' },
+    { method: 'PATCH', path: '/api/shelves/<id>', body: '{name?, addPins?: [pin object or pin id]}', does: 'rename and/or add pins' },
+    { method: 'DELETE', path: '/api/shelves/<id>/pins/<pinId>', does: 'remove one pin' },
+    { method: 'DELETE', path: '/api/shelves/<id>', does: 'delete a shelf' },
+  ],
 };
 
 function sendJson(res, status, payload) {
@@ -316,6 +335,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return sendJson(res, 405, { error: 'Method not allowed' });
     }
+    if (url.pathname === '/api' || url.pathname === '/api/') return sendJson(res, 200, API_INDEX);
     if (url.pathname === '/api/search') return await handleSearch(url, res);
     if (url.pathname.startsWith('/api/pin/')) return await handlePin(url, res);
     if (url.pathname === '/api/related') return await handleRelated(url, res);
