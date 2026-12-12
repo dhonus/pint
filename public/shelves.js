@@ -81,11 +81,15 @@ export async function removeFromShelf(id, pinId) {
 function tile(pin, shelfId, siblings) {
   const wrap = document.createElement('figure');
   wrap.className = 'shelf-tile';
+  // Same hook as grid cards, so a pin can be found by id wherever it shows.
+  wrap.dataset.id = pin.id;
+  const name = pin.title || 'untitled pin';
 
   const open = document.createElement('button');
   open.type = 'button';
   open.className = 'shelf-open';
   open.title = pin.title || 'Zoom';
+  open.setAttribute('aria-label', `Zoom: ${name}`);
   const img = document.createElement('img');
   img.src = pin.thumb;
   img.alt = pin.title || '';
@@ -109,6 +113,7 @@ function tile(pin, shelfId, siblings) {
   dig.type = 'button';
   dig.className = 'shelf-dig';
   dig.textContent = 'Open';
+  dig.setAttribute('aria-label', `Open: ${name}`);
   dig.addEventListener('click', (event) => {
     event.stopPropagation();
     close();
@@ -119,6 +124,7 @@ function tile(pin, shelfId, siblings) {
   remove.type = 'button';
   remove.className = 'shelf-remove';
   remove.title = 'Remove from shelf';
+  remove.setAttribute('aria-label', `Remove from shelf: ${name}`);
   remove.textContent = '✕';
   remove.addEventListener('click', async (event) => {
     event.stopPropagation();

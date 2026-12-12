@@ -61,12 +61,16 @@ export function closeStashSheet() {
 function thumb(pin, { big = false } = {}) {
   const wrap = document.createElement('figure');
   wrap.className = big ? 'compare-item' : 'shelf-item';
+  // Same hook as grid cards, so a pin can be found by id wherever it shows.
+  wrap.dataset.id = pin.id;
+  const name = pin.title || 'untitled pin';
 
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'shelf-open';
   // In the overview, clicking is for looking closer; digging gets its own button.
   button.title = big ? 'Zoom' : pin.title || 'Open';
+  button.setAttribute('aria-label', `${big ? 'Zoom' : 'Open'}: ${name}`);
   const img = document.createElement('img');
   img.src = big ? pin.large || pin.thumb : pin.thumb;
   img.alt = pin.title || '';
@@ -90,7 +94,8 @@ function thumb(pin, { big = false } = {}) {
   const remove = document.createElement('button');
   remove.type = 'button';
   remove.className = 'shelf-remove';
-  remove.title = 'Remove from shelf';
+  remove.title = 'Remove from stash';
+  remove.setAttribute('aria-label', `Remove from stash: ${name}`);
   remove.textContent = '✕';
   remove.addEventListener('click', (event) => {
     event.stopPropagation();
@@ -105,6 +110,7 @@ function thumb(pin, { big = false } = {}) {
     dig.className = 'shelf-dig';
     dig.textContent = 'Open';
     dig.title = 'Open as a layer';
+    dig.setAttribute('aria-label', `Open as a layer: ${name}`);
     dig.addEventListener('click', (event) => {
       event.stopPropagation();
       closeCompare();

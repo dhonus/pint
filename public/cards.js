@@ -9,7 +9,9 @@ import { attachMenuGesture } from './menu-gesture.js';
 /** Reflect stash membership on every rendered card at once. */
 shelf.subscribe(() => {
   for (const el of document.querySelectorAll('.card[data-id]')) {
-    el.classList.toggle('shelved', shelf.has(el.dataset.id));
+    const stashed = shelf.has(el.dataset.id);
+    el.classList.toggle('shelved', stashed);
+    el.querySelector('.card-shelf')?.setAttribute('aria-pressed', String(stashed));
   }
 });
 
@@ -75,7 +77,9 @@ export function createCard(pin, { onOpen, size = 'grid' } = {}) {
   save.type = 'button';
   save.className = 'card-shelf';
   save.title = 'Add to shelf (S)';
-  save.setAttribute('aria-label', 'Add to shelf');
+  // Named after its pin, so a script can't press the wrong card's button.
+  save.setAttribute('aria-label', `Add to shelf: ${pin.title || 'untitled pin'}`);
+  save.setAttribute('aria-pressed', String(shelf.has(pin.id)));
   save.addEventListener('click', (event) => {
     event.stopPropagation();
     shelf.toggle(pin);

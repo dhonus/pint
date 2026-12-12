@@ -132,7 +132,14 @@ function scheduleFill(layer) {
   cancelFill(layer);
   layer.spinner.hidden = false;
   layer.status.hidden = true;
+  setFeedState(layer, 'loading');
   layer.fillTimer = setTimeout(() => fill(layer), STEP_DEBOUNCE_MS);
+}
+
+/** Same `data-state` / aria-busy contract as the search grid. */
+function setFeedState(layer, next) {
+  layer.grid.dataset.state = next;
+  layer.grid.setAttribute('aria-busy', String(next === 'loading'));
 }
 
 /** Drop any in-flight request whose result we no longer want. */
@@ -145,6 +152,7 @@ function cancelFill(layer) {
 async function fill(layer) {
   layer.spinner.hidden = false;
   layer.status.hidden = true;
+  setFeedState(layer, 'loading');
 
   const controller = new AbortController();
   layer.controller = controller;
@@ -162,6 +170,7 @@ async function fill(layer) {
     addRelated(layer, data.related);
     layer.more.hidden = true;
     layer.spinner.hidden = true;
+    setFeedState(layer, layer.done ? 'done' : 'ready');
     if (!data.related.length) {
       layer.status.hidden = false;
       layer.status.textContent = 'No related pins for this one.';
@@ -173,6 +182,7 @@ async function fill(layer) {
     layer.spinner.hidden = true;
     layer.status.hidden = false;
     layer.status.textContent = err.message;
+    setFeedState(layer, 'error');
   }
 }
 
@@ -519,6 +529,7 @@ async function loadMore(layer) {
   layer.more.hidden = true;
   layer.status.hidden = true;
   layer.spinner.hidden = false;
+  setFeedState(layer, 'loading');
 
   const requested = layer.pin.id;
   try {
@@ -530,6 +541,7 @@ async function loadMore(layer) {
     layer.done = !data.bookmark;
     // Only a fallback now that the feed loads itself.
     layer.more.hidden = true;
+    setFeedState(layer, layer.done ? 'done' : 'ready');
     if (layer.done) {
       layer.status.hidden = false;
       layer.status.textContent = 'End of related pins.';
@@ -539,6 +551,7 @@ async function loadMore(layer) {
     layer.status.hidden = false;
     layer.status.textContent = err.message;
     layer.more.hidden = false;
+    setFeedState(layer, 'error');
   } finally {
     layer.loading = false;
     // Don't clear a spinner that now belongs to a pending step.
